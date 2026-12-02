@@ -12,6 +12,7 @@ import { createRepo } from "../data/repo.js";
 import { uuid } from "../data/mapping.js";
 import { buildQuickWorkout, newSeed } from "../engine/quick.js";
 import { repeatSession } from "../engine/repeat.js";
+import { addExercise, mergeDay, addableExercises, entryForExercise } from "../engine/combine.js";
 import { ICONS, cx, SelectPanel } from "./ui.jsx";
 import { Onboarding } from "./onboarding.jsx";
 import { WorkoutPanel, RestTimer, roundsDone } from "./workout.jsx";
@@ -325,13 +326,26 @@ function App() {
     updateLog((prev) => upsertEntry(prev, entryFor(kind, w, i, ex.sets, feel)));
   };
 
-  const entryFor = (kind, w, i, sets, feel) => {
-    const ex = w.exercises[i];
-    return {
-      exerciseId: ex.id, ladder: ex.ladder, rank: ex.rank, sets, reps: ex.reps, holdSecs: ex.holdSecs,
-      load: ex.load, feel, muscles: [ex.primary, ...ex.secondary], source: kind, format: w.format,
-      sessionId: w.sessionId, slot: i, label: w.label, dayKey: kind === "plan" ? w.dayKey : null,
-    };
+  // a move brought in from another plan day is logged as THAT day's session (see combine.js)
+  const entryFor = entryForExercise;
+
+  /* ── "+ Add": more exercises, or another day of the week, mid-session ─────── */
+  const addOptions = (kind) => () => {
+    const { w } = S(kind);
+    const inSession = new Set([w?.dayKey, ...((w?.parts || []).map((p) => p.dayKey))].filter(Boolean));
+    const days = weekPlan.days.map((d, i) => {
+      const here = inSession.has(d.key);
+      const note = here ? "Already in this session"
+        : progress.done[i] ? "Done this week — add it again for extra work"
+        : progress.lastDone[i] ? "Not done this week" : "Not trained yet";
+      return { index: i, key: d.key, label: d.label, muscles: d.muscles, done: progress.done[i], available: !here, note };
+    }).sort((a, b) => (a.available === b.available ? 0 : a.available ? -1 : 1) || (a.done === b.done ? 0 : a.done ? 1 : -1) || a.index - b.index);
+    return { days, exercises: addableExercises(profile, w, profile.customExercises || []) };
+  };
+  const addToSession = (kind, ex) => S(kind).setW((w) => addExercise(w, ex, profile, log));
+  const mergeIntoSession = (kind, dayIndex) => {
+    const day = weekPlan.days[dayIndex];
+    S(kind).setW((w) => mergeDay(w, day, profile, log, { sessionId: newSessionId() }));
   };
 
   /** Stop here and log what was actually done — rated or not, full or partial. */
@@ -469,6 +483,9 @@ function App() {
     onSwap: (i, id) => swap(kind, i, id),
     onHide: (i) => hide(kind, i),
     onFinish: () => finish(kind),
+    addOptions: addOptions(kind),
+    onAddExercise: (ex) => addToSession(kind, ex),
+    onMergeDay: (i) => mergeIntoSession(kind, i),
   });
 
   const workoutPanel = (

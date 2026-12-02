@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { MUSCLES, GOALS } from "../engine/data.js";
 import { cx, fmtTime, SectionTitle, WarmupWhy } from "./ui.jsx";
+import { AddSheet } from "./addui.jsx";
 
 const FEELS = [
   { id: "easy",  label: "Easy",  hint: "3+ reps left in the tank" },
@@ -49,7 +50,17 @@ function ExerciseCard({ ex, index, doneSets, onToggleSet, onLoad, onRest, feel, 
         <span className="rounded-lg bg-raised border border-line px-2.5 py-1 text-[13px] font-semibold text-text tabular-nums">
           {circuit ? `${target} per round` : `${ex.sets} × ${target}`}
         </span>
-        {ex.role === "anchor" && !circuit && (
+        {ex.part && (
+          <span className="inline-flex items-center gap-1 rounded-lg border border-sky/40 bg-sky/10 px-2 py-1 text-[11px] font-semibold text-sky" data-testid="from-day">
+            <Plus size={11} /> {ex.part.label}
+          </span>
+        )}
+        {ex.role === "added" && (
+          <span className="inline-flex items-center gap-1 rounded-lg border border-sky/40 bg-sky/10 px-2 py-1 text-[11px] font-semibold text-sky">
+            <Plus size={11} /> Added
+          </span>
+        )}
+        {ex.role === "anchor" && !circuit && !ex.part && (
           <span className="inline-flex items-center gap-1 rounded-lg border border-line px-2 py-1 text-[11px] uppercase tracking-wider text-faint">
             <Anchor size={11} /> Anchor
           </span>
@@ -168,8 +179,13 @@ export function roundsDone(workout, done) {
 
 /* ── the session: summary, notes, warm-up, work, cool-down ──────────────────── */
 export function WorkoutPanel({ workout, done, onToggleSet, onLoad, onRest, feels, onFeel, onRegenerate,
-  onNewSelection, onRepeat, skillSlot, stale, alternativesFor, onSwap, onHide, mode = "plan", onRoundRest, onFinish, nextDay, onWarmupOn }) {
+  onNewSelection, onRepeat, skillSlot, stale, alternativesFor, onSwap, onHide, mode = "plan", onRoundRest, onFinish, nextDay, onWarmupOn,
+  addOptions, onAddExercise, onMergeDay }) {
   const [swapIdx, setSwapIdx] = useState(null);
+  // the add sheet works from a snapshot taken when it opens, so a move you just
+  // added stays in the list (marked Added) instead of vanishing under your finger
+  const [adding, setAddingState] = useState(null);
+  const setAdding = (open) => setAddingState(open && addOptions ? addOptions() : null);
   const quick = mode === "quick";
 
   if (!workout) {
@@ -201,8 +217,8 @@ export function WorkoutPanel({ workout, done, onToggleSet, onLoad, onRest, feels
   const rounds = circuit ? roundsDone(w, done) : 0;
 
   const title = quick
-    ? w.focusLabel
-    : w.label || (trainedLabels.length ? trainedLabels.slice(0, 3).join(" · ") : w.skill ? w.skill.name : "Session");
+    ? (w.displayLabel || w.focusLabel)
+    : w.displayLabel || w.label || (trainedLabels.length ? trainedLabels.slice(0, 3).join(" · ") : w.skill ? w.skill.name : "Session");
   const stats = [
     [`~${w.estMinutes}`, `of ${w.budgetMinutes} min`],
     [w.exercises.length, "exercises"],
@@ -239,12 +255,20 @@ export function WorkoutPanel({ workout, done, onToggleSet, onLoad, onRest, feels
 
             </h2>
           </div>
+          <div className="flex items-center gap-2 shrink-0">
+          {addOptions && (
+            <button onClick={() => setAdding(true)} aria-label="Add exercises or a day" data-testid="add-open"
+              className="inline-flex items-center gap-1 rounded-xl bg-ember/15 border border-ember/50 px-3 py-2 text-[12px] font-bold text-emberSoft hover:bg-ember/25">
+              <Plus size={14} /> Add
+            </button>
+          )}
           {onRegenerate && (
           <button onClick={onRegenerate} title="Rebuild with different movements" aria-label="Rebuild with different movements"
             className="inline-flex items-center gap-1.5 rounded-xl bg-raised border border-line px-3 py-2 text-[12px] font-semibold text-mute hover:text-emberSoft hover:border-ember/50 transition-colors shrink-0">
-            <RotateCcw size={14} /> {quick ? "Shuffle" : "Rebuild"}
+            <RotateCcw size={14} /> <span className={addOptions ? "hidden sm:inline" : ""}>{quick ? "Shuffle" : "Rebuild"}</span>
           </button>
           )}
+          </div>
         </div>
         <div className="grid grid-cols-3 gap-2 mt-4 text-center">
           {stats.map(([v, l]) => (
@@ -423,6 +447,12 @@ export function WorkoutPanel({ workout, done, onToggleSet, onLoad, onRest, feels
                 onHide={() => { onHide(i); setSwapIdx(null); }} />
             ))}
           </div>
+          {addOptions && (
+            <button onClick={() => setAdding(true)} data-testid="add-open-bottom"
+              className="mt-3 w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-line py-3 text-[13px] font-semibold text-mute hover:text-text hover:border-edge">
+              <Plus size={15} /> Add exercises or a whole day
+            </button>
+          )}
         </section>
       )}
 
@@ -436,6 +466,11 @@ export function WorkoutPanel({ workout, done, onToggleSet, onLoad, onRest, feels
             Saves the {doneCount} set{doneCount === 1 ? "" : "s"} you’ve ticked{quick ? " to your history" : ""}. Rate a move first if you want its target to move.
           </p>
         </div>
+      )}
+
+      {adding && (
+        <AddSheet onClose={() => setAdding(false)} days={adding.days} exercises={adding.exercises} circuit={circuit}
+          onAdd={(ex) => onAddExercise(ex)} onMergeDay={(i) => { onMergeDay(i); setAdding(false); }} />
       )}
 
       {w.stretches.length > 0 && (

@@ -419,6 +419,44 @@ await until(async () => (await db.profile(uid)).settings.warmup === true);
 await wait(300);
 ok((await db.profile(uid)).settings.warmup === true && await main(page).getByRole("heading", { name: /^Warm-up/ }).count() > 0, "“Add the warm-up back” puts it back in the session");
 
+/* ── 14. "+ Add" mid-session: a whole day, and single exercises ─────────── */
+console.log("add to a session");
+await page.getByRole("button", { name: "Week", exact: true }).click();
+const dayLabels = await main(page).getByTestId("week-day").evaluateAll((rs) => rs.map((r) => r.querySelector("p")?.textContent || ""));
+await main(page).getByTestId("week-day").first().click();
+await main(page).getByTestId("add-open").click();
+const sheet = page.getByTestId("add-sheet");
+ok(await sheet.isVisible(), "“+ Add” opens the add sheet on a running session");
+const pick = sheet.getByTestId("add-day").filter({ hasText: dayLabels[1] });
+ok(await pick.isEnabled() && await sheet.getByTestId("add-day").filter({ hasText: dayLabels[0] }).isDisabled(), "every other day of the week can be added; today's can't");
+await pick.click();
+const fromDay = main(page).getByTestId("from-day");
+ok(await fromDay.count() > 0 && (await fromDay.first().innerText()).includes(dayLabels[1]), `${dayLabels[1]}'s moves join the session, tagged with their day`);
+const t14 = await main(page).locator("h2").first().innerText();
+ok(new RegExp(esc(dayLabels[1]), "i").test(t14), `the title names both days (${t14.replace(/\s+/g, " ")})`);
+const mergedMove = (await main(page).locator("article").filter({ has: page.getByTestId("from-day") }).first().locator("h4").innerText()).trim();
+const before14 = (await db.sessions(uid)).length;
+await tickAll(page, mergedMove);
+await main(page).locator("article").filter({ hasText: mergedMove }).getByRole("button", { name: /^Right/ }).click();
+await until(async () => (await db.sessions(uid)).length > before14);
+const newest = (await db.sessions(uid)).sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))[0];
+ok(newest && newest.source === "plan" && newest.label === dayLabels[1] && !!newest.day_key, `doing one of its moves logs a separate “${newest?.label}” plan session`);
+// a single exercise
+await main(page).getByTestId("add-open").click();
+await sheet.getByRole("button", { name: "Exercises", exact: true }).click();
+await sheet.getByTestId("add-search").fill("swing");
+const swingRow = sheet.getByTestId("add-exercise").filter({ hasText: "Kettlebell Swing" });
+ok(await swingRow.count() === 1, "searching “swing” finds the Kettlebell Swing");
+await swingRow.getByRole("button", { name: /^Add / }).click();
+ok(await swingRow.getByRole("button", { name: /added/ }).isDisabled(), "…and marks it added");
+await sheet.getByRole("button", { name: "Close", exact: true }).click();
+ok(await main(page).locator("article").filter({ hasText: "Kettlebell Swing" }).filter({ hasText: "Added" }).count() === 1, "the swing is on the end of the session, marked Added");
+await page.setViewportSize({ width: 360, height: 780 });
+await main(page).getByTestId("add-open").click();
+ok((await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0, "the add sheet fits a 360px phone");
+await page.screenshot({ path: "tests/shots/add-sheet-mobile.png" }).catch(() => {});
+await sheet.getByRole("button", { name: "Close", exact: true }).click();
+
 ok(errors.length === 0, `no page errors${errors.length ? ": " + errors.join(" | ") : ""}`);
 await browser.close();
 await fake.close();

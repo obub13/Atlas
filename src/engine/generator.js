@@ -388,6 +388,7 @@ export function replaceExercise(workout, index, alt, profile, log) {
     // a circuit keeps its short between-move rest when a slot is swapped
     rest: workout.format === "circuit" ? old.rest : restFor(alt, profile, limits.restMult),
     swapped: true,
+    part: old.part || null, // a move brought in from another day stays logged under that day
   };
   const exercises = workout.exercises.map((e, i) => (i === index ? next : e));
   return { ...workout, exercises };

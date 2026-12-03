@@ -89,9 +89,13 @@ export function addExercise(workout, exercise, profile, log, { sets } = {}) {
  * day and session id (`part`), so logging them ticks that day off too.
  * Moves already in the session aren't doubled.
  */
-export function mergeDay(workout, day, profile, log, { sessionId }) {
+export function mergeDay(workout, day, profile, log, { sessionId: newSession }) {
+  let sessionId = newSession;
   if (!workout || !day) return workout;
-  if ((workout.parts || []).some((p) => p.dayKey === day.key) || workout.dayKey === day.key) return workout;
+  const existing = (workout.parts || []).find((p) => p.dayKey === day.key);
+  if ((existing && !existing.auto) || workout.dayKey === day.key) return workout;
+  // added moves that already made up this day → the whole day joins that same session
+  if (existing) sessionId = existing.sessionId;
   const other = buildWorkout({ ...profile, skill: null }, new Set(day.muscles), log);
   if (!other) return workout;
   const circuit = workout.format === "circuit";
@@ -102,7 +106,74 @@ export function mergeDay(workout, day, profile, log, { sessionId }) {
     ...(circuit ? { sets: workout.rounds || e.sets, setsArr: Array(workout.rounds || e.sets).fill(0), rest: workout.circuitRest } : {}),
   }));
   if (!incoming.length) return workout;
-  const parts = [...(workout.parts || []), { ...part, moves: incoming.length }];
+  const parts = [...(workout.parts || []).filter((p) => p.dayKey !== day.key), { ...part, moves: incoming.length }];
   const label = [workout.label || "Session", ...parts.map((p) => p.label)].filter((x, i, a) => a.indexOf(x) === i).join(" + ");
-  return retotal({ ...workout, finished: false, exercises: [...workout.exercises, ...incoming], parts, displayLabel: label }, profile);
+  // moves already made up into this day become part of the whole day
+  const before = workout.exercises.map((e) => (e.part?.auto && e.part.dayKey === day.key ? { ...e, part } : e));
+  return retotal({ ...workout, finished: false, exercises: [...before, ...incoming], parts, displayLabel: label }, profile);
+}
+
+/**
+ * Exercises added one by one that clearly belong to ANOTHER day of the week
+ * are counted as that day. "Clearly": their main muscle isn't trained by
+ * today's day at all, it is one of that day's muscles, and together they hit
+ * every major muscle of that day (an archer push-up covers chest and front
+ * delts → that's your Push day). Then they're logged as that day's own
+ * session, so it's ticked off — the same as adding the whole day.
+ * Days already done this week aren't claimed (that's extra work for today),
+ * and a move you've already rated stays where it was logged.
+ *
+ * @param days    the week's plan days
+ * @param done    which of them are done this week
+ * @param order   preferred order (the week's rotation) when two days qualify
+ * @param rated   indexes of moves already rated (already in the log)
+ */
+export function attributeAdded(workout, days, { done = [], order = [], rated = new Set(), newId }) {
+  if (!workout) return workout;
+  const today = days.find((d) => d.key === workout.dayKey);
+  const own = new Set(today ? today.muscles : workout.dayKey ? [] : workout.muscles || []);
+  const merged = (workout.parts || []).filter((p) => !p.auto);
+  const loose = workout.exercises.map((e, i) => ({ e, i })).filter(({ e, i }) =>
+    e.role === "added" && (!e.part || e.part.auto || e.part.joined) && !rated.has(i) && !own.has(e.primary));
+
+  const claim = new Map(); // exercise index → { day, joined }
+  // 1 · a day you've already brought in whole takes its own muscles' extra moves
+  for (const p of merged) {
+    const d = days.find((x) => x.key === p.dayKey);
+    if (!d) continue;
+    for (const { e, i } of loose) if (!claim.has(i) && d.muscles.includes(e.primary)) claim.set(i, { day: d, joined: p });
+  }
+  // 2 · otherwise: an undone day whose major muscles these moves cover between them
+  const rank = (i) => { const k = order.indexOf(i); return k < 0 ? 99 : k; };
+  const candidates = days.map((d, i) => ({ d, i }))
+    .filter(({ d, i }) => !done[i] && d.key !== workout.dayKey && !merged.some((p) => p.dayKey === d.key))
+    .sort((a, b) => rank(a.i) - rank(b.i));
+  for (const { d } of candidates) {
+    const mine = loose.filter(({ e, i }) => !claim.has(i) && d.muscles.includes(e.primary));
+    if (!mine.length) continue;
+    // its major muscles — minus any today's day trains anyway (both get done in this session)
+    const majors = d.muscles.filter((m) => MUSCLES[m]?.tier === "major");
+    const need = (majors.length ? majors : d.muscles).filter((m) => !own.has(m));
+    const hit = new Set(mine.flatMap(({ e }) => [e.primary, ...(e.secondary || [])]));
+    if (need.every((m) => hit.has(m))) for (const { i } of mine) claim.set(i, { day: d });
+  }
+
+  const ids = new Map((workout.parts || []).map((p) => [p.dayKey, p.sessionId]));
+  let changed = false;
+  const exercises = workout.exercises.map((e, k) => {
+    if (rated.has(k) || e.role !== "added" || (e.part && !e.part.auto && !e.part.joined)) return e;
+    const c = claim.get(k);
+    const before = e.part ? e.part.dayKey : null;
+    if ((c?.day.key || null) === before) return e;
+    changed = true;
+    if (!c) return { ...e, part: null };
+    if (c.joined) return { ...e, part: { ...c.joined, joined: true, moves: undefined } };
+    if (!ids.has(c.day.key)) ids.set(c.day.key, newId());
+    return { ...e, part: { sessionId: ids.get(c.day.key), dayKey: c.day.key, label: c.day.label, auto: true } };
+  });
+  if (!changed) return workout;
+  const autoParts = [...new Map(exercises.filter((e) => e.part?.auto).map((e) => [e.part.dayKey, e.part])).values()];
+  const parts = [...merged, ...autoParts];
+  const displayLabel = [workout.label || "Session", ...parts.map((p) => p.label)].filter((x, i, a) => a.indexOf(x) === i).join(" + ");
+  return { ...workout, exercises, parts, displayLabel: parts.length ? displayLabel : undefined };
 }

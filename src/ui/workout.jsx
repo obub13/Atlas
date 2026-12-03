@@ -55,7 +55,7 @@ function ExerciseCard({ ex, index, doneSets, onToggleSet, onLoad, onRest, feel, 
             <Plus size={11} /> {ex.part.label}
           </span>
         )}
-        {ex.role === "added" && (
+        {ex.role === "added" && !ex.part && (
           <span className="inline-flex items-center gap-1 rounded-lg border border-sky/40 bg-sky/10 px-2 py-1 text-[11px] font-semibold text-sky">
             <Plus size={11} /> Added
           </span>

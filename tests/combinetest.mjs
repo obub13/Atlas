@@ -1,6 +1,6 @@
 // "+ Add" mid-session: one more exercise, or a whole missed day done back to back.
 // Each day is logged as its own session, so both are ticked off the week.
-import { addExercise, mergeDay, addableExercises, entryForExercise, customAsExercise } from "../src/engine/combine.js";
+import { addExercise, mergeDay, addableExercises, entryForExercise, customAsExercise, attributeAdded } from "../src/engine/combine.js";
 import { buildWorkout, replaceExercise, alternativesFor } from "../src/engine/generator.js";
 import { planWeek, weekProgress } from "../src/engine/week.js";
 import { upsertEntry, planLog, weeklyVolume } from "../src/engine/history.js";
@@ -81,6 +81,50 @@ const merged = mergeDay(today, hams, me, [], { sessionId: "made-up" });
   const alt = alternativesFor(merged.exercises[j], me, [], merged.exercises.map((x) => x.id))[0];
   if (alt) ok(replaceExercise(merged, j, alt, me, []).exercises[j].part?.dayKey === hams.key, "swapping a made-up day's move keeps it logged under that day");
   ok(merged.finished === false && addExercise({ ...today, finished: true }, swing, me, log).finished === false, "adding after “Finish & log” reopens the session for the new moves");
+}
+
+
+// 4 · Ofek's 2 Dec: Quads & Calves A, then Push moves added one by one → Push is ticked too
+{
+  const push = plan.days[idx("Push")];
+  const days = plan.days;
+  const notDone = days.map(() => false);
+  const order = days.map((_, i) => i);
+  let sid = 0; const newId = () => `auto-${++sid}`;
+  const opts = (w) => addableExercises(me, w, customs);
+  const add = (w, id, rated = new Set(), done = notDone) => attributeAdded(addExercise(w, opts(w).find((o) => o.id === id), me, []), days, { done, order, rated, newId });
+  let w = add(today, "archerpushup");
+  const archer = w.exercises[w.exercises.length - 1];
+  ok(archer.part?.dayKey === push.key && archer.part.label === "Push", "adding an archer push-up to Quads day: it covers chest + front delts, so it's your Push day");
+  w = add(w, "ohext");
+  const ext = w.exercises[w.exercises.length - 1];
+  ok(ext.part?.sessionId === archer.part.sessionId, "the overhead extension joins the same Push session");
+  ok(w.displayLabel === "Quads & Calves + Core A + Push", `the session now reads “${w.displayLabel}”`);
+  let log = [];
+  w.exercises.forEach((x, i) => { log = upsertEntry(log, { ...entryForExercise("plan", w, i, x.sets, "right"), at: now - 600000 + i * 1000 }); });
+  const wp = weekProgress(plan, log, now, IL);
+  ok(wp.done[idx("Quads & Calves + Core A")] && wp.done[idx("Push")], "both Quads & Calves A and Push are ticked — Push isn't “next” any more");
+  ok(new Set(log.map((e) => e.sessionId)).size === 2 && log.filter((e) => e.label === "Push").length === 2, "two sessions saved: Quads & Calves A, and Push with its two moves");
+
+  // what should NOT be claimed
+  const calf = add(today, "wcalfraise");
+  ok(!calf.exercises[calf.exercises.length - 1].part, "a calf raise added to Quads & Calves day stays in that day");
+  const curl = add(today, "dbcurl");
+  ok(!curl.exercises[curl.exercises.length - 1].part, "one curl doesn't make a Pull day (lats untouched) — it stays in today's session");
+  const doneArr = days.map((_, i) => i === idx("Push"));
+  const extra = add(today, "archerpushup", new Set(), doneArr);
+  ok(!extra.exercises[extra.exercises.length - 1].part, "Push already done this week → extra push-ups are today's extra work, not a second Push");
+  const r = add(add(today, "dbcurl"), "kbrenegade", new Set([today.exercises.length]));
+  ok(!r.exercises[today.exercises.length].part, "a move you've already rated stays where it was logged");
+
+  // bringing in the whole Push day after a couple of Push moves: one Push session, no doubles
+  const whole = mergeDay(w, push, me, [], { sessionId: "unused" });
+  const pushMoves = whole.exercises.filter((x) => x.part?.dayKey === push.key);
+  ok(pushMoves.every((x) => x.part.sessionId === archer.part.sessionId) && new Set(whole.exercises.map((x) => x.id)).size === whole.exercises.length, "adding the whole Push day afterwards fills it in under the same Push session, without doubles");
+  // a merged day takes later moves for its own muscles
+  const m = mergeDay(today, push, me, [], { sessionId: "m1" });
+  const m2 = add(m, "kbbottomsup");
+  ok(m2.exercises[m2.exercises.length - 1].part?.sessionId === "m1", "after adding the whole Push day, an extra shoulder move joins Push too");
 }
 
 void planLog; void EXERCISES;

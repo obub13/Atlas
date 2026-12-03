@@ -12,7 +12,7 @@ import { createRepo } from "../data/repo.js";
 import { uuid } from "../data/mapping.js";
 import { buildQuickWorkout, newSeed } from "../engine/quick.js";
 import { repeatSession } from "../engine/repeat.js";
-import { addExercise, mergeDay, addableExercises, entryForExercise } from "../engine/combine.js";
+import { addExercise, mergeDay, addableExercises, entryForExercise, attributeAdded } from "../engine/combine.js";
 import { ICONS, cx, SelectPanel } from "./ui.jsx";
 import { Onboarding } from "./onboarding.jsx";
 import { WorkoutPanel, RestTimer, roundsDone } from "./workout.jsx";
@@ -332,7 +332,7 @@ function App() {
   /* ── "+ Add": more exercises, or another day of the week, mid-session ─────── */
   const addOptions = (kind) => () => {
     const { w } = S(kind);
-    const inSession = new Set([w?.dayKey, ...((w?.parts || []).map((p) => p.dayKey))].filter(Boolean));
+    const inSession = new Set([w?.dayKey, ...((w?.parts || []).filter((p) => !p.auto).map((p) => p.dayKey))].filter(Boolean));
     const days = weekPlan.days.map((d, i) => {
       const here = inSession.has(d.key);
       const note = here ? "Already in this session"
@@ -342,7 +342,13 @@ function App() {
     }).sort((a, b) => (a.available === b.available ? 0 : a.available ? -1 : 1) || (a.done === b.done ? 0 : a.done ? 1 : -1) || a.index - b.index);
     return { days, exercises: addableExercises(profile, w, profile.customExercises || []) };
   };
-  const addToSession = (kind, ex) => S(kind).setW((w) => addExercise(w, ex, profile, log));
+  const addToSession = (kind, ex) => {
+    const { feels: f } = S(kind);
+    const rated = new Set(Object.keys(f).filter((k) => k !== "skill").map(Number));
+    // added moves that make up another day (e.g. Push moves on Quads day) count as that day
+    S(kind).setW((w) => attributeAdded(addExercise(w, ex, profile, log), weekPlan.days,
+      { done: progress.done, order: progress.order, rated, newId: newSessionId }));
+  };
   const mergeIntoSession = (kind, dayIndex) => {
     const day = weekPlan.days[dayIndex];
     S(kind).setW((w) => mergeDay(w, day, profile, log, { sessionId: newSessionId() }));

@@ -78,6 +78,7 @@ export function AddSheet({ onClose, days = [], onMergeDay, exercises = [], onAdd
                   </button>
                 ))}
               </div>
+              <p className="text-[11px] text-faint mt-2">Moves that make up a day you haven't done this week (say, push-ups on leg day) are logged as that day, so it gets ticked off too.</p>
               {circuit && <p className="text-[11px] text-faint mt-2">This is a circuit: an added move joins every round.</p>}
               <ul className="grid gap-1.5 mt-2">
                 {shown.map((e) => {

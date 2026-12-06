@@ -94,5 +94,26 @@ const run = (ex, prof, feels, start = []) => {
   ok(nx.load == null, `a bodyweight pull-up stays bodyweight when you own bells (got ${nx.load ?? "no load"})`);
 }
 
+// changing the bell mid-session re-aims the reps (overhead extension: 14 kg was too hard, switch to 6)
+{
+  const { retargetLoad, buildWorkout: bw } = await import("../src/engine/generator.js");
+  const ext = EXERCISES.find((e) => e.id === "ohext");
+  const hist = [{ exerciseId: "ohext", sets: 3, reps: [14, 18], load: 14, feel: "right", muscles: ["triceps"], at: Date.now() - 3 * DAY, source: "plan", format: "sets", sessionId: "x1", slot: "0" }];
+  const w = bw(p, new Set(["triceps"]), hist);
+  const ex = w.exercises.find((e) => e.id === "ohext") || { ...ext, ...progressionFor(ext, p, hist), load: 14, reps: [14, 18], coachNote: "Same 14kg…" };
+  ok(ex.load === 14, `planned: overhead extension @ 14 kg, ${ex.reps.join("–")} reps`);
+  const six = retargetLoad(ex, 6, p, hist);
+  ok(six.load === 6 && six.reps.join() === "8,12" && /6kg/.test(six.coachNote) && six.loadChanged, `switch to the 6 kg bell → reps and note follow the 6 kg (${six.reps.join("–")}: “${six.coachNote}”)`);
+  const back = retargetLoad(six, 14, p, hist);
+  ok(back.load === 14 && back.reps.join() === ex.reps.join() && back.coachNote === ex.coachNote && !back.loadChanged, "switch back to 14 kg → the original prescription returns");
+  const done6 = [...hist, { exerciseId: "ohext", sets: 3, reps: [10, 10], load: 6, feel: "right", muscles: ["triceps"], at: Date.now() - DAY, source: "plan", format: "sets", sessionId: "x2", slot: "0" }];
+  const again = retargetLoad(ex, 6, p, done6);
+  ok(again.reps.join() === "11,11" && /Last time with 6kg/.test(again.coachNote), `done it with 6 kg before → builds on that session (${again.reps.join("–")})`);
+  const heavy = retargetLoad({ ...ex, load: 6, reps: [8, 12] }, 14, p, []);
+  ok(heavy.reps[0] === 8 && heavy.reps[1] < 12 && /start at 8/.test(heavy.coachNote), "going heavier than planned starts at the bottom of the range");
+  const hold = retargetLoad({ ...EXERCISES.find((e) => e.id === "suitcase"), load: 14, holdSecs: 40, reps: null, coachNote: "x" }, 6, p, []);
+  ok(hold.holdSecs === 40 && hold.reps == null && /lighter/.test(hold.coachNote), "a timed carry keeps its time, with a note for the lighter bell");
+}
+
 console.log(failures ? `\n❌ ${failures} FAILURES` : "\n✅ only bells you own are ever prescribed");
 process.exitCode = failures ? 1 : 0;

@@ -83,9 +83,15 @@ function ExerciseCard({ ex, index, doneSets, onToggleSet, onLoad, onRest, feel, 
       </div>
 
       {ex.coachNote && (
-        <p className="text-[13px] text-emberSoft/90 leading-snug flex gap-1.5 mt-3">
+        <p className="text-[13px] text-emberSoft/90 leading-snug flex gap-1.5 mt-3" data-testid="coach-note">
           <TrendingUp size={14} className="shrink-0 mt-0.5" aria-hidden /><span>{ex.coachNote}</span>
         </p>
+      )}
+      {ex.loadChanged && ex.planned?.load != null && (
+        <button onClick={() => onLoad(ex.planned.load - (ex.load || 0))} data-testid="load-reset"
+          className="mt-1.5 text-[12px] font-semibold text-mute hover:text-text underline underline-offset-2">
+          Back to the planned {ex.planned.load} kg
+        </button>
       )}
 
       <div className="flex items-center gap-2 mt-3.5 flex-wrap">

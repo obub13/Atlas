@@ -387,6 +387,13 @@ if (await less.isEnabled()) await less.click();
 ok(/\b6 kg/.test(await bellCard.innerText()) && await less.isDisabled(), "− goes to the 6 kg bell and stops there");
 await more.click();
 ok(/\b14 kg/.test(await bellCard.innerText()) && await more.isDisabled(), "+ goes straight to the 14 kg bell — nothing in between, nothing heavier");
+// the reps and the note follow the bell you pick, and "back" restores the plan
+const target = async () => (await bellCard.innerText()).match(/\d+ × \d+–\d+ reps/)?.[0];
+const plannedTarget = await target(), plannedNote = await bellCard.getByTestId("coach-note").innerText().catch(() => "");
+await less.click();
+ok(/6kg/.test(await bellCard.getByTestId("coach-note").innerText()) && await bellCard.getByTestId("load-reset").isVisible(), `switching to the 6 kg bell re-aims the note for 6 kg (${await target()})`);
+await bellCard.getByTestId("load-reset").click();
+ok(/\b14 kg/.test(await bellCard.innerText()) && (await target()) === plannedTarget && (await bellCard.getByTestId("coach-note").innerText().catch(() => "")) === plannedNote, "“Back to the planned 14 kg” restores the original target and note");
 
 /* ── 12. the week starts on your day, in your zone ────────────────────────── */
 console.log("week start");

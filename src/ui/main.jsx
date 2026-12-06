@@ -4,7 +4,7 @@ import "../index.css";
 import { HeartPulse, CalendarDays, PersonStanding, Dumbbell, Zap, User, Timer, X, LineChart, PenLine, ChevronRight } from "lucide-react";
 import { MUSCLES, GOALS, EQUIP_PRESETS } from "../engine/data.js";
 import {
-  inventoryOf, buildWorkout, alternativesFor, replaceExercise, weeklyReadout,
+  inventoryOf, buildWorkout, alternativesFor, replaceExercise, weeklyReadout, retargetLoad,
 } from "../engine/generator.js";
 import { upsertEntry, weeklyVolume, sessionsInWindow, daysSince, totalSessions, currentBlock, planLog, isOffPlan, sessionHistory } from "../engine/history.js";
 import { getConfig, saveConfig, clearConfig, getClient } from "../data/client.js";
@@ -313,9 +313,10 @@ function App() {
     startRest(ex.rest, ex.name);
   };
 
+  // a weight changed by hand re-aims that exercise's reps and note for the new weight
   const loadStep = (kind, i, delta) => {
     S(kind).setW((w) => w && {
-      ...w, exercises: w.exercises.map((e, j) => (j === i ? { ...e, load: Math.max(0, +((e.load || 0) + delta).toFixed(1)) } : e)),
+      ...w, exercises: w.exercises.map((e, j) => (j === i ? retargetLoad(e, Math.max(0, +((e.load || 0) + delta).toFixed(1)), profile, log) : e)),
     });
   };
 

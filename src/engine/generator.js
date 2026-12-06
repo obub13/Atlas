@@ -171,6 +171,46 @@ function ladderMembers(ladder, inv) {
      tired), so it does move the target up. */
 const progressLog = (log) => log.filter((e) => e.feel && !(e.format === "circuit" && e.feel === "hard"));
 
+/* ── the weight was changed by hand mid-session: re-aim the reps ──────────── */
+/**
+ * Today's target for an exercise at a weight the person just picked (the 6 kg
+ * bell instead of the 14). Reps and the coaching note follow the weight:
+ *  · back to the weight that was prescribed → the original prescription
+ *  · a weight you've done this move with before → build on that session
+ *  · a new weight → the goal's rep range, with a note on how to find it
+ * The planned prescription is kept on the exercise so switching back restores it.
+ */
+export function retargetLoad(ex, load, profile, allLog, inv = inventoryOf(profile)) {
+  const planned = ex.planned || { load: ex.load, reps: ex.reps, holdSecs: ex.holdSecs, coachNote: ex.coachNote, deload: !!ex.deload, atMax: !!ex.atMax };
+  const same = (a, b) => a != null && b != null && Math.abs(a - b) < 0.01;
+  if (same(load, planned.load) || (load == null && planned.load == null)) {
+    return { ...ex, ...planned, load: planned.load, planned: undefined, loadChanged: false };
+  }
+  const base = repsFor(ex, profile, inv);
+  const rated = progressLog(allLog).filter((e) => e.exerciseId === ex.id);
+  const atThis = rated.filter((e) => same(e.load, load));
+  const prev = atThis[atThis.length - 1];
+  const heavier = planned.load != null && load > planned.load;
+  let reps = ex.timed ? null : base.reps, note;
+  const unit = `${load}kg`;
+  if (ex.timed) {
+    note = heavier ? `${unit} is heavier than planned — keep the same time, shorten it if your form slips.` : `${unit} is lighter than planned — hold the full ${ex.holdSecs}s and stay strict.`;
+  } else if (prev?.reps) {
+    const top = prev.reps[1];
+    const add = prev.feel === "easy" ? 2 : prev.feel === "right" ? 1 : 0;
+    reps = add ? [prev.reps[0] + add, top + add] : [...prev.reps];
+    note = add
+      ? `Last time with ${unit}: ${prev.reps[0] === top ? top : `${prev.reps[0]}–${top}`} reps, felt ${prev.feel}. ${add} more today.`
+      : `Last time with ${unit} felt hard — match those reps with cleaner form.`;
+  } else if (heavier) {
+    reps = [base.reps[0], base.reps[0] + Math.max(2, Math.round((base.reps[1] - base.reps[0]) / 2))];
+    note = `First time with ${unit} on this — start at ${reps[0]} reps and stop 2 short of failure. Rate it so the next target fits.`;
+  } else {
+    note = `First time with ${unit} on this — aim for ${base.reps[0]}–${base.reps[1]} clean reps, stop 2 short of failure. Rate it so the next target fits.`;
+  }
+  return { ...ex, planned, load, reps, coachNote: note, deload: false, atMax: false, loadChanged: true };
+}
+
 /* ── what to ask for this time, given what happened last time ─────────────── */
 export function progressionFor(ex, profile, allLog, inv = inventoryOf(profile)) {
   const owned = canLoad(ex, inv) ? weightsFor(ex, profile, inv) : [];

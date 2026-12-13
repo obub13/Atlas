@@ -14,7 +14,7 @@ const customs = [{ id: "custom:tridents", name: "Tridents", primary: "core", sec
 const me = { age: 28, height: 175, weight: 57, level: "intermediate", goal: "muscle", equipment: "bw", inventory: ["wall", "chair", "towel", "kettlebell", "pullupbar"], customGear: [], excluded: [], sessionMinutes: 20, daysPerWeek: 5, skill: "lsit", weights: { kettlebell: [6, 14] }, warmup: true, customExercises: customs };
 const plan = planWeek(me, new Set(Object.keys(MUSCLES)));
 const idx = (label) => plan.days.findIndex((d) => d.label === label);
-const quadsA = plan.days[idx("Quads & Calves + Core A")], hams = plan.days[idx("Hamstrings & Glutes")];
+const quadsA = plan.days[idx("Quads & Calves + Core")], hams = plan.days[idx("Hamstrings & Glutes + Core")];
 const now = Date.parse("2026-12-02T16:00:00Z");
 
 // today's Quads & Calves A, as the Workout tab builds it
@@ -27,7 +27,7 @@ const merged = mergeDay(today, hams, me, [], { sessionId: "made-up" });
   ok(extra.length > 0 && extra.every((e) => e.part?.dayKey === hams.key && e.part.sessionId === "made-up"), `yesterday's Hamstrings & Glutes joins today's session (${extra.map((e) => e.name).join(", ")})`);
   ok(merged.exercises.slice(0, today.exercises.length).every((e, i) => e.id === today.exercises[i].id && !e.part), "today's moves stay first and untouched");
   ok(new Set(merged.exercises.map((e) => e.id)).size === merged.exercises.length, "a move in both days isn't doubled");
-  ok(merged.displayLabel === "Quads & Calves + Core A + Hamstrings & Glutes" && merged.label === quadsA.label, `the session reads “${merged.displayLabel}”`);
+  ok(merged.displayLabel === "Quads & Calves + Core + Hamstrings & Glutes + Core" && merged.label === quadsA.label, `the session reads “${merged.displayLabel}”`);
   ok(merged.estMinutes > today.estMinutes && merged.totalSets > today.totalSets, `the time estimate grows with it (~${today.estMinutes} → ~${merged.estMinutes} min)`);
   ok(merged.stretches.length >= today.stretches.length && merged.trained.includes("hamstrings"), "cool-down stretches cover the added muscles");
   ok(mergeDay(merged, hams, me, [], { sessionId: "x" }) === merged && mergeDay(today, quadsA, me, [], { sessionId: "x" }) === today, "adding a day that's already in the session does nothing");
@@ -40,9 +40,9 @@ const merged = mergeDay(today, hams, me, [], { sessionId: "made-up" });
   merged.exercises.forEach((_, i) => { log = upsertEntry(log, { ...entryForExercise("plan", merged, i, merged.exercises[i].sets, "right"), at: now - 600000 + i * 1000 }); });
   const sessions = [...new Set(log.map((e) => e.sessionId))];
   ok(sessions.length === 2 && sessions.includes("today") && sessions.includes("made-up"), "logged as two sessions, done back to back");
-  ok(log.filter((e) => e.sessionId === "made-up").every((e) => e.dayKey === hams.key && e.label === "Hamstrings & Glutes" && e.source === "plan"), "the made-up day's sets are stored under Hamstrings & Glutes");
+  ok(log.filter((e) => e.sessionId === "made-up").every((e) => e.dayKey === hams.key && e.label === "Hamstrings & Glutes + Core" && e.source === "plan"), "the made-up day's sets are stored under Hamstrings & Glutes + Core");
   const wp = weekProgress(plan, log, now, IL);
-  ok(wp.done[idx("Quads & Calves + Core A")] && wp.done[idx("Hamstrings & Glutes")] && wp.doneCount === 2, "both days are ticked off the week");
+  ok(wp.done[idx("Quads & Calves + Core")] && wp.done[idx("Hamstrings & Glutes + Core")] && wp.doneCount === 2, "both days are ticked off the week");
   const d = diffLog(new Map(), log);
   ok(d.sessions.length === 2 && d.sessions.some((s) => s.id === "made-up" && s.day_key === hams.key && s.source === "plan"), "the database gets both session rows, each with its own plan day");
   // inside a single session, an added plan day still counts as that plan day
@@ -99,11 +99,11 @@ const merged = mergeDay(today, hams, me, [], { sessionId: "made-up" });
   w = add(w, "ohext");
   const ext = w.exercises[w.exercises.length - 1];
   ok(ext.part?.sessionId === archer.part.sessionId, "the overhead extension joins the same Push session");
-  ok(w.displayLabel === "Quads & Calves + Core A + Push", `the session now reads “${w.displayLabel}”`);
+  ok(w.displayLabel === "Quads & Calves + Core + Push", `the session now reads “${w.displayLabel}”`);
   let log = [];
   w.exercises.forEach((x, i) => { log = upsertEntry(log, { ...entryForExercise("plan", w, i, x.sets, "right"), at: now - 600000 + i * 1000 }); });
   const wp = weekProgress(plan, log, now, IL);
-  ok(wp.done[idx("Quads & Calves + Core A")] && wp.done[idx("Push")], "both Quads & Calves A and Push are ticked — Push isn't “next” any more");
+  ok(wp.done[idx("Quads & Calves + Core")] && wp.done[idx("Push")], "both Quads & Calves A and Push are ticked — Push isn't “next” any more");
   ok(new Set(log.map((e) => e.sessionId)).size === 2 && log.filter((e) => e.label === "Push").length === 2, "two sessions saved: Quads & Calves A, and Push with its two moves");
 
   // what should NOT be claimed

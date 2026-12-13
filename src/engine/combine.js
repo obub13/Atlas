@@ -8,7 +8,8 @@
 //                 them ticks THAT day off the week as well — two sessions in the
 //                 database, done back to back, exactly as it happened.
 import { EXERCISES, MUSCLES, STRETCHES } from "./data.js";
-import { inventoryOf, available, resolveExercise, progressionFor, restFor, deriveLimits, buildWorkout } from "./generator.js";
+import { inventoryOf, available, resolveExercise, progressionFor, restFor, deriveLimits } from "./generator.js";
+import { buildDay } from "./week.js";
 
 const TRANSITION = 12;
 const work = (x) => x.holdSecs || ((x.reps ? (x.reps[0] + x.reps[1]) / 2 : 10) * 3.5);
@@ -96,7 +97,7 @@ export function mergeDay(workout, day, profile, log, { sessionId: newSession }) 
   if ((existing && !existing.auto) || workout.dayKey === day.key) return workout;
   // added moves that already made up this day → the whole day joins that same session
   if (existing) sessionId = existing.sessionId;
-  const other = buildWorkout({ ...profile, skill: null }, new Set(day.muscles), log);
+  const other = buildDay({ ...profile, skill: null }, day, log);
   if (!other) return workout;
   const circuit = workout.format === "circuit";
   const taken = new Set(workout.exercises.map((e) => e.id));

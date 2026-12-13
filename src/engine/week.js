@@ -211,6 +211,30 @@ export function planWeek(profile, selected, log = [], { validate = true, keep = 
         days.push({ index: days.length, key: muscles.join(","), type: best.seq[i].id, muscles, label: labelFor(best.seq[i], muscles, sel) });
       });
     }
+    // The same day twice is the same session twice. The last repeat becomes a
+    // Mixed day: compounds from across everything picked, different every
+    // week, so it breaks the routine and still adds frequency. Any further
+    // repeat gets a key of its own and is built with other exercises (Pull A / Pull B).
+    const limbs = (d) => d.muscles.filter((m) => !TRUNK.includes(m)).join(",");
+    const seen = new Map(), repeats = [];
+    for (const d of days) {
+      const k = limbs(d);
+      if (!k) continue;
+      const n = seen.get(k) || 0;
+      seen.set(k, n + 1);
+      if (n) repeats.push({ d, n });
+    }
+    const mix = repeats[repeats.length - 1];
+    if (mix) {
+      // from 4 days a week, skip the big muscles the days either side of it train
+      const i = days.indexOf(mix.d);
+      const near = N >= 4 ? new Set([...(days[i - 1]?.muscles || []), ...(days[i + 1]?.muscles || [])]) : new Set();
+      const fresh = [...sel].filter((m) => !(near.has(m) && MUSCLES[m].tier === "major" && !TRUNK.includes(m)));
+      const muscles = (fresh.some((m) => !TRUNK.includes(m)) ? fresh : [...sel]).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      Object.assign(mix.d, { type: "mix", muscles, key: `${muscles.join(",")}|mix`, label: "Mixed" });
+    }
+    for (const r of repeats) if (r !== mix) Object.assign(r.d, { repeat: r.n, key: `${r.d.key}|${r.n + 1}` });
+
     // number repeated labels whose muscles differ: Full Body A / Full Body B
     const groups = {};
     days.forEach((d) => { (groups[d.label] = groups[d.label] || []).push(d); });
@@ -252,7 +276,7 @@ export function weekCoverage(profile, plan, log = []) {
   const noGear = new Set();
   for (const m of plan.selected) status[m] = { level: "none", days: [] };
   for (const d of plan.days) {
-    const w = buildWorkout(profile, new Set(d.muscles), log, {});
+    const w = buildDay(profile, d, log);
     if (!w) continue;
     w.noGear.forEach((m) => noGear.add(m));
     for (const c of w.coverage) {
@@ -280,16 +304,35 @@ export function weekStart(now = Date.now(), cal = fallbackCalendar()) {
 export function dayFor(key, days) {
   const exact = days.findIndex((d) => d.key === key);
   if (exact >= 0) return exact;
-  const a = new Set(String(key).split(",").filter(Boolean));
+  const [muscles, tag = ""] = String(key).split("|");
+  // a Mixed day only ever maps to a Mixed day (its muscles overlap everything)
+  if (tag === "mix") { const m = days.findIndex((d) => d.type === "mix"); return m >= 0 ? m : null; }
+  const a = new Set(muscles.split(",").filter(Boolean));
   let best = null, bestScore = 0;
   days.forEach((d, i) => {
+    if (d.type === "mix") return;
     const b = new Set(d.muscles);
     const inter = [...a].filter((m) => b.has(m)).length;
     const score = inter / Math.min(a.size || 1, b.size || 1);
-    const jac = inter / (a.size + b.size - inter || 1);
+    // the same copy of a repeated day wins a tie
+    const jac = inter / (a.size + b.size - inter || 1) + ((String(d.key).split("|")[1] || "") === tag ? 1e-6 : 0);
     if (score >= 0.5 && jac > bestScore) { best = i; bestScore = jac; }
   });
   return best;
+}
+
+/**
+ * Build one day of the plan. A Mixed day is built fresh from everything picked
+ * and changes every week; the second copy of a repeated day takes other
+ * exercises than the first. `variant` > 0 is a rebuild.
+ */
+export function buildDay(profile, day, log = [], { variant = 0, now = Date.now(), cal } = {}) {
+  const muscles = new Set(day.muscles);
+  if (day.type === "mix") {
+    const week = Math.round(weekStart(now, cal) / (7 * 864e5));
+    return buildWorkout(profile, muscles, log, { variant: 1 + 3 * week + variant, fresh: true, dayKey: day.key });
+  }
+  return buildWorkout(profile, muscles, log, { variant: (day.repeat || 0) + variant, dayKey: day.key });
 }
 
 /**

@@ -4,7 +4,7 @@ import "../index.css";
 import { HeartPulse, CalendarDays, PersonStanding, Dumbbell, Zap, User, Timer, X, LineChart, PenLine, ChevronRight } from "lucide-react";
 import { MUSCLES, GOALS, EQUIP_PRESETS } from "../engine/data.js";
 import {
-  inventoryOf, buildWorkout, alternativesFor, replaceExercise, weeklyReadout, retargetLoad,
+  inventoryOf, alternativesFor, replaceExercise, weeklyReadout, retargetLoad,
 } from "../engine/generator.js";
 import { upsertEntry, weeklyVolume, sessionsInWindow, daysSince, totalSessions, currentBlock, planLog, isOffPlan, sessionHistory } from "../engine/history.js";
 import { getConfig, saveConfig, clearConfig, getClient } from "../data/client.js";
@@ -25,7 +25,7 @@ import { ProfilePanel } from "./profile.jsx";
 import { QuickPanel } from "./quickui.jsx";
 import { LogWorkoutPanel, localDate } from "./logui.jsx";
 import { entriesFromRows, canonicalId } from "../engine/logparse.js";
-import { planWeek, weekProgress } from "../engine/week.js";
+import { planWeek, weekProgress, buildDay } from "../engine/week.js";
 import { calendarOf, deviceCalendar, validZone, instantOf } from "../engine/calendar.js";
 
 const DEFAULT_PROFILE = {
@@ -241,8 +241,7 @@ function App() {
     const idx = Number.isInteger(dayIndex) ? dayIndex : (progress.next ?? 0);
     const day = weekPlan.days[idx];
     if (!day) return;
-    const sel = new Set(day.muscles);
-    const w = buildWorkout(profile, sel, log, { variant });
+    const w = buildDay(profile, day, log, { variant, cal });
     if (!w || (!w.exercises.length && !w.skill)) return;
     w.signature = weekSig;
     w.sessionId = newSessionId();
@@ -250,7 +249,7 @@ function App() {
     w.dayKey = day.key; w.dayIndex = idx; w.dayCount = weekPlan.days.length;
     setWorkout(w); setDone(new Set()); setFeels({}); setRest(null);
     if (jump) setTab("workout");
-  }, [profile, weekPlan, weekSig, progress, log]);
+  }, [profile, weekPlan, weekSig, progress, log, cal]);
 
   const currentSig = weekSig;
   const touched = done.size > 0 || Object.keys(feels).length > 0;

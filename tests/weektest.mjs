@@ -1,7 +1,7 @@
 // The weekly split: everything picked lands somewhere in the week, days fit the
 // clock, big muscles get frequency when there's room, and the plan says honestly
 // when the time/days given can't cover it all.
-import { planWeek, weekProgress, weightOf, weekStart } from "../src/engine/week.js";
+import { planWeek, weekProgress, weightOf, weekStart, buildDay, dayFor } from "../src/engine/week.js";
 import { buildWorkout } from "../src/engine/generator.js";
 import { MUSCLES, LEVELS, GOALS } from "../src/engine/data.js";
 import { KITS } from "./verify.mjs";
@@ -55,7 +55,7 @@ for (const [kit, inv] of Object.entries(KITS)) for (const minutes of [20, 30, 45
   }
   // each day's session fits the clock
   for (const d of plan.days) {
-    const w = buildWorkout(profile, new Set(d.muscles), []);
+    const w = buildDay(profile, d, []);
     st.sessions++;
     if (w.estMinutes > minutes + 3) { st.overrun++; fail(`${tag}: ${d.label} runs ${w.estMinutes} min`); }
   }
@@ -119,6 +119,54 @@ for (const [kit, inv] of Object.entries(KITS)) for (const minutes of [20, 30, 45
   if (plan.days.length !== 3) fail("expected 3 days");
   if (new Set(plan.days.map((d) => d.key)).size !== 3) fail("expected 3 different days");
   if (!ALL.every((m) => plan.days.some((d) => d.muscles.includes(m)))) fail("not every muscle placed in the week");
+}
+
+// The same day twice is the same session twice: the repeat becomes a Mixed day
+// (moves from across the body, different every week), further repeats get their own moves.
+{
+  const profile = { age: 28, height: 175, weight: 57, level: "intermediate", goal: "muscle", equipment: "bw", inventory: ["wall", "chair", "towel", "kettlebell", "pullupbar"], customGear: [], weights: { kettlebell: [6, 14] }, sessionMinutes: 30, daysPerWeek: 5, skill: null, excluded: [] };
+  const plan = planWeek(profile, ALL);
+  const limbs = (d) => d.muscles.filter((m) => m !== "abs" && m !== "core").join();
+  const mixes = plan.days.filter((d) => d.type === "mix");
+  console.log(`\nall muscles · 30 min × 5 → ${plan.days.map((d) => d.label).join(" / ")}`);
+  if (mixes.length !== 1 || mixes[0].label !== "Mixed" || !mixes[0].key.endsWith("|mix")) fail("a 5-day week with a repeated day should get one Mixed day");
+  const plain = plan.days.filter((d) => d.type !== "mix");
+  if (new Set(plain.map(limbs)).size !== plain.length) fail("a day still appears twice next to a Mixed day");
+  const mix = mixes[0];
+  if (mix) {
+    const wk = (n) => buildDay(profile, mix, [], { now: Date.parse("2026-12-07T10:00:00Z") + n * 7 * 864e5 }).exercises.map((e) => e.id);
+    const a = wk(0), b = wk(1);
+    console.log(`  Mixed, week 1: ${a.join(", ")}\n  Mixed, week 2: ${b.join(", ")}`);
+    if (a.length < 3) fail("a Mixed day should hold several moves");
+    if (a.join() === b.join()) fail("a Mixed day should change from one week to the next");
+    if (a.join() !== wk(0).join()) fail("a Mixed day should be the same all week");
+    const muscles = new Set(buildDay(profile, mix, []).exercises.flatMap((e) => [e.primary, ...(e.secondary || [])]));
+    if (muscles.size < 5) fail(`a Mixed day should spread across the body (hits ${muscles.size} areas)`);
+    // logging it ticks the Mixed day, and only that
+    const i = plan.days.indexOf(mix);
+    const p = weekProgress(plan, [{ exerciseId: "x", sets: 3, feel: "right", muscles: ["chest"], at: Date.now(), source: "plan", dayKey: mix.key }], Date.now());
+    if (!p.done[i] || p.doneCount !== 1) fail("logging the Mixed day should tick it, and nothing else");
+    // its lifts don't become another day's anchors
+    const ex = buildDay(profile, mix, []).exercises[0];
+    const day = plain.find((d) => d.muscles.includes(ex.primary));
+    if (day) {
+      const before = buildDay(profile, day, []).exercises.map((e) => e.id).join();
+      const log = [{ exerciseId: ex.id, sets: 3, reps: 10, feel: "right", muscles: [ex.primary], at: Date.now() - 864e5, source: "plan", dayKey: mix.key }];
+      if (buildDay(profile, day, log).exercises.some((e) => e.id === ex.id && e.role === "anchor") && !before.includes(ex.id)) fail("a lift done on the Mixed day took over another day's anchor");
+    }
+  }
+  // old keys keep working: a Mixed key only maps to the Mixed day
+  if (mix && dayFor(`${plain[0].muscles.join(",")},abs|mix`, plan.days) !== plan.days.indexOf(mix)) fail("a Mixed day's key should map to the Mixed day");
+  // 6 days with two repeats: one Mixed, the other repeat gets its own moves
+  const six = planWeek({ ...profile, daysPerWeek: 6 }, ALL);
+  console.log(`all muscles · 30 min × 6 → ${six.days.map((d) => d.label).join(" / ")}`);
+  const twin = six.days.find((d) => d.repeat);
+  if (twin) {
+    const first = six.days.find((d) => d !== twin && limbs(d) === limbs(twin));
+    const ids = (d) => buildDay(profile, d, []).exercises.map((e) => e.id).join();
+    if (twin.key === first.key) fail("the two copies of a repeated day share a key, so doing one ticks the other");
+    if (ids(twin) === ids(first)) fail(`${first.label} and ${twin.label} are the same session`);
+  }
 }
 
 const pct = (a, b) => `${a}/${b} (${Math.round((100 * a) / Math.max(1, b))}%)`;

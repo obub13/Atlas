@@ -42,7 +42,10 @@ export function WeekDays({ weekPlan, progress, onPickDay, compact }) {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="font-display text-base font-semibold text-text leading-tight">{d.label}</p>
-                <p className="text-xs text-mute mt-0.5 truncate">{d.muscles.map((m) => MUSCLES[m].label).join(" · ")}</p>
+                <p className="text-xs text-mute mt-0.5 truncate">
+                  {d.type === "mix" && <span className="text-emberSoft">New moves every week · </span>}
+                  {d.muscles.map((m) => MUSCLES[m].label).join(" · ")}
+                </p>
                 {!compact && last && (
                   <p className="text-[11px] text-faint mt-0.5" data-testid="day-last">{done ? "Done" : "Last done"} {lastLabel(last)}</p>
                 )}

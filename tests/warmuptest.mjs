@@ -3,7 +3,7 @@
 // the same history. A week in progress keeps its ticks even if the split moves.
 import { buildWorkout, dayCapacity } from "../src/engine/generator.js";
 import { buildQuickWorkout, QUICK_FOCUS } from "../src/engine/quick.js";
-import { planWeek, weekProgress, dayFor } from "../src/engine/week.js";
+import { planWeek, weekProgress, dayFor, buildDay } from "../src/engine/week.js";
 import { MUSCLES, GOALS, LEVELS, WARMUP_WHY } from "../src/engine/data.js";
 import { KITS } from "./verify.mjs";
 import { profileToRow, profileFromRow } from "../src/data/mapping.js";
@@ -20,7 +20,7 @@ const me = { age: 28, height: 175, weight: 57, level: "intermediate", goal: "mus
   ok(on.days.map((d) => d.key).join("|") === off.days.map((d) => d.key).join("|"), `your week is the same five days either way (${off.days.map((d) => d.label).join(" / ")})`);
   let same = true, more = 0, fewer = 0;
   on.days.forEach((d, i) => {
-    const a = buildWorkout(me, new Set(d.muscles), []), b = buildWorkout({ ...me, warmup: false }, new Set(off.days[i].muscles), []);
+    const a = buildDay(me, d, []), b = buildDay({ ...me, warmup: false }, off.days[i], []);
     if (anchors(a).join() !== anchors(b).join()) same = false;
     if (b.totalSets > a.totalSets) more++;
     if (b.totalSets < a.totalSets) fewer++;
@@ -61,7 +61,7 @@ for (const [kit, inv] of Object.entries(KITS)) for (const goal of Object.keys(GO
   // you trained every day of the plan with the warm-up on and rated each lift
   const log = [];
   on.days.forEach((d, i) => {
-    const w = buildWorkout(p, new Set(d.muscles), []);
+    const w = buildDay(p, d, []);
     (w?.exercises || []).forEach((e, k) => log.push({ exerciseId: e.id, ladder: e.ladder, sets: e.sets, reps: e.reps, holdSecs: e.holdSecs, load: e.load, feel: "right",
       muscles: [e.primary, ...e.secondary], source: "plan", format: "sets", sessionId: `${i}`, slot: String(k), dayKey: d.key, at: Date.now() - (7 - i) * DAY }));
   });
@@ -69,23 +69,23 @@ for (const [kit, inv] of Object.entries(KITS)) for (const goal of Object.keys(GO
   configs++;
   if (on.days.map((d) => d.key).join() === off.days.map((d) => d.key).join()) sameDays++;
   if (weekProgress(off, log).lastWeekCount + weekProgress(off, log).doneCount === 0 && log.length) lost.push(`${kit}/${goal}/${level}/${mins}/${days}: week ticks`);
-  const weekIds = new Set(off.days.flatMap((d) => buildWorkout({ ...p, warmup: false }, new Set(d.muscles), log)?.exercises.map((e) => e.id) || []));
-  for (const id of new Set(on.days.flatMap((d) => buildWorkout(p, new Set(d.muscles), []).exercises.filter((e) => e.role === "anchor").map((e) => e.id)))) {
+  const weekIds = new Set(off.days.flatMap((d) => buildDay({ ...p, warmup: false }, d, log)?.exercises.map((e) => e.id) || []));
+  for (const id of new Set(on.days.filter((d) => d.type !== "mix").flatMap((d) => buildDay(p, d, []).exercises.filter((e) => e.role === "anchor").map((e) => e.id)))) {
     weekTotal++;
     if (weekIds.has(id)) weekKept++;
     else if (weekLost.length < 6) weekLost.push(`${kit}/${goal}/${level}/${mins}/${days}: ${id}`);
   }
   const unchanged = on.days.map((d) => d.key).join() === off.days.map((d) => d.key).join();
   on.days.forEach((d, i) => {
-    if (!unchanged) return;
+    if (!unchanged || d.type === "mix") return; // a Mixed day has new moves every week by design
     const j = dayFor(d.key, off.days);
     if (j == null) return;
     dayTotal++;
     const before = log.filter((e) => e.dayKey === d.key);
-    const b = buildWorkout({ ...p, warmup: false }, new Set(off.days[j].muscles), log);
+    const b = buildDay({ ...p, warmup: false }, off.days[j], log);
     if (!b) return;
     const ids = new Set(b.exercises.map((e) => e.id));
-    const anchorsBefore = buildWorkout(p, new Set(d.muscles), []).exercises.filter((e) => e.role === "anchor").map((e) => e.id);
+    const anchorsBefore = buildDay(p, d, []).exercises.filter((e) => e.role === "anchor").map((e) => e.id);
     for (const id of anchorsBefore) {
       trainedTotal++;
       // a lift is "kept" if it's still in that day — or the day moved and it shows up in the new split's matching day

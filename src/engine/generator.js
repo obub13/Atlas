@@ -582,7 +582,7 @@ export function sessionCapacity(profile) {
 }
 
 /* ── the solver ───────────────────────────────────────────────────────────── */
-export function buildWorkout(profile, selected, log = [], { variant = 0, format = "sets", fresh = false } = {}) {
+export function buildWorkout(profile, selected, log = [], { variant = 0, format = "sets", fresh = false, dayKey = null } = {}) {
   // fresh: a standalone session that should feel new each time. The plan wants
   // the opposite (stable anchors so load can climb), so it never sets this.
   // Circuit: one set of each move back-to-back, a short breather between moves
@@ -628,11 +628,17 @@ export function buildWorkout(profile, selected, log = [], { variant = 0, format 
   const continuity = new Map(), lastSets = new Map();
   if (!fresh && variant === 0) {
     const here = new Set(muscles);
+    // a day key is "muscles" or "muscles|tag": a Mixed day (|mix) or a repeat (|2)
+    const tagOf = (k) => String(k || "").split("|")[1] || "";
     for (const e of log) {
       if (!e.feel || (e.source || "plan") !== "plan" || e.at < blockFrom) continue;
-      const theirs = String(e.dayKey || "").split(",").filter(Boolean);
+      // a Mixed day changes every week: its lifts never anchor another day
+      if (tagOf(e.dayKey) === "mix") continue;
+      const theirs = String(e.dayKey || "").split("|")[0].split(",").filter(Boolean);
       const inter = theirs.filter((m) => here.has(m)).length;
       const sameDay = theirs.length && inter / Math.min(theirs.length, here.size) >= 0.5 ? 1 : 0;
+      // nor do the other copy's lifts, or the two copies of a repeated day would drift into one
+      if (sameDay && dayKey != null && tagOf(e.dayKey) !== tagOf(dayKey)) continue;
       const w = sameDay * 1e13 + e.at;
       if (w > (continuity.get(e.exerciseId) || 0)) { continuity.set(e.exerciseId, w); lastSets.set(e.exerciseId, e.sets || 0); }
     }
